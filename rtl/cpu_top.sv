@@ -335,6 +335,7 @@ module cpu_top (
     ex_mem_reg ex_mem_inst (
         .clk           (clk),
         .rst           (rst),
+        .flush         (1'b0),
         .alu_result_in (ex_alu_result),
         .rs2_data_in   (ex_forward_b_out),     // forward the stored data for SW
         .rd_addr_in    (ex_rd_addr),
