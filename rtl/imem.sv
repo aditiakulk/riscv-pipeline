@@ -37,7 +37,10 @@ module imem (
         mem[7] = 32'h00018463;
         // addr 32: BEQ  x0, x0, -20   unconditional jump back to addr 12
         mem[8] = 32'hFE0006E3;
-        // addr 36: NOP -- done, x2 holds the answer
+        // addr 36: BEQ  x0, x0, 0     HALT -- spin here forever so PC
+        //          never wraps past the 64-word imem and re-executes
+        //          the whole program from address 0.
+        mem[9] = 32'h00000063;
     end
 
     assign instr = mem[pc[7:2]];
