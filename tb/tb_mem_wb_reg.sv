@@ -12,6 +12,7 @@ module tb_mem_wb_reg;
     logic [4:0]  rd_addr_out;
     logic        reg_write_out, mem_to_reg_out;
 
+    logic flush = 0;
     mem_wb_reg dut (.*);
 
     always begin clk = 0; #5; clk = 1; #5; end

@@ -1,3 +1,4 @@
 *.vcd
 *_sim
 .DS_Store
+__pycache__/

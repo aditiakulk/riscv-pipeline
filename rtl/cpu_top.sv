@@ -287,6 +287,8 @@ module cpu_top (
         .ex_mem_read  (ex_mem_read),
         .id_rs1_addr  (id_rs1_addr),
         .id_rs2_addr  (id_rs2_addr),
+        // alu_src=0 is ADD/SUB/BEQ. SW uses the immediate too but still reads rs2
+        .id_uses_rs2  (!id_alu_src || id_mem_write),
         .stall        (stall),
         .id_ex_flush  (haz_id_ex_flush)
     );
@@ -370,6 +372,7 @@ module cpu_top (
     mem_wb_reg mem_wb_inst (
         .clk           (clk),
         .rst           (rst),
+        .flush         (1'b0),   // was left unconnected, which is undefined in real hardware
         .alu_result_in (mem_alu_result),
         .mem_data_in   (mem_read_data),
         .rd_addr_in    (mem_rd_addr),

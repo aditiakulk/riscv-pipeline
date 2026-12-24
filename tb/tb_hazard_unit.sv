@@ -5,6 +5,7 @@ module tb_hazard_unit;
 
     logic [4:0] ex_rd_addr, id_rs1_addr, id_rs2_addr;
     logic       ex_mem_read;
+    logic       id_uses_rs2 = 1;
     logic       stall, id_ex_flush;
 
     hazard_unit dut (.*);
@@ -47,6 +48,24 @@ module tb_hazard_unit;
             $display("PASS: no stall for non-load hazard (forwarding handles it)");
         else
             $display("FAIL: should not stall for non-load even with same register");
+
+        // Test 5: ADDI after a load -- the "rs2" bits are really the immediate
+        ex_rd_addr = 5; ex_mem_read = 1;
+        id_rs1_addr = 2; id_rs2_addr = 5; id_uses_rs2 = 0;
+        #1;
+        if (stall == 0 && id_ex_flush == 0)
+            $display("PASS: no false stall when rs2 bits are an immediate");
+        else
+            $display("FAIL: stalled on an immediate");
+
+        // Test 6: x0 is always zero, so there's nothing to wait for
+        ex_rd_addr = 0; ex_mem_read = 1;
+        id_rs1_addr = 0; id_rs2_addr = 0; id_uses_rs2 = 1;
+        #1;
+        if (stall == 0 && id_ex_flush == 0)
+            $display("PASS: no stall for a load into x0");
+        else
+            $display("FAIL: stalled for x0");
 
         $finish;
     end
