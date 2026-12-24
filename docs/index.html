@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RISC-V Pipeline Viewer</title>
+<style>
+  :root { --bg:#fbfbfa; --card:#fff; --ink:#16181d; --dim:#5d6470; --line:#dfe2e7; --soft:#eef0f4; --fwd:#1c7c44; --stall:#a85a00; --flush:#c02f38; --on:#2a6fd0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1117; --card:#171b25; --ink:#eef1f7; --dim:#9aa3b5; --line:#2a3040; --soft:#212735; --fwd:#53c07f; --stall:#e59a3c; --flush:#f0707a; --on:#5b9bf5; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:44px 20px 80px; }
+  h1 { font-size:1.9rem; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:1.05rem; margin:28px 0 10px; }
+  p { margin:0 0 14px; max-width:68ch; }
+  .dim { color:var(--dim); } a { color:var(--on); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:18px 0 10px; }
+  button { font:inherit; font-size:.92rem; padding:7px 13px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
+  button[aria-pressed=true] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--on); outline-offset:2px; }
+  input[type=range] { flex:1; min-width:120px; accent-color:var(--on); }
+  code, .mono { font-family:ui-monospace,Menlo,monospace; font-size:.88rem; }
+  .stages { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+  .stage { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:11px 12px; min-height:96px; }
+  .stage b { display:block; font-size:.82rem; color:var(--dim); font-weight:600; }
+  .stage code { display:block; margin-top:6px; overflow-wrap:anywhere; }
+  .stage.empty code { color:var(--dim); }
+  .now { min-height:3.2em; margin:14px 0 0; }
+  .now span { display:block; } .f { color:var(--fwd); } .s { color:var(--stall); } .x { color:var(--flush); }
+  .wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--card); }
+  table { border-collapse:collapse; font-family:ui-monospace,Menlo,monospace; font-size:.78rem; }
+  th, td { padding:4px 7px; text-align:center; font-weight:400; white-space:nowrap; min-width:42px; }
+  th { color:var(--dim); } td:first-child, th:first-child { text-align:left; position:sticky; left:0; background:var(--card); border-right:1px solid var(--line); padding-right:14px; }
+  td.in { background:var(--soft); } .cur { box-shadow:inset 2px 0 var(--on), inset -2px 0 var(--on); }
+  td.hold { color:var(--stall); font-weight:700; } td.gone { color:var(--flush); font-weight:700; }
+  .regs { display:flex; gap:8px; flex-wrap:wrap; } .regs span { border:1px solid var(--line); border-radius:8px; padding:5px 11px; background:var(--card); }
+  .regs .new { border-color:var(--on); }
+  @media (max-width:640px) { .stages { grid-template-columns:1fr; gap:5px; } .stage { min-height:0; display:flex; gap:12px; align-items:baseline; padding:8px 12px; } .stage b { width:150px; flex-shrink:0; } .stage code { margin:0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>RISC-V Pipeline Viewer</h1>
+  <p class="dim">Step through real programs running on my 5-stage RISC-V CPU, one clock cycle at a time. This plays back a recording of the actual SystemVerilog simulation. <a href="https://github.com/aditiakulk/riscv-pipeline">Code on GitHub</a></p>
+  <div class="row" id="programs"></div>
+  <p id="about"></p>
+  <div class="stages" id="stages"></div>
+  <div class="row">
+    <button id="play">Play</button><button id="back">Back</button><button id="next">Next cycle</button>
+    <input type="range" id="slider" min="0" aria-label="Clock cycle"><span class="mono" id="count"></span>
+  </div>
+  <div class="now" id="now"></div>
+  <h2>Registers</h2>
+  <div class="regs mono" id="regs"></div>
+  <h2>Every instruction, every cycle</h2>
+  <div class="wrap" id="wrap"><table id="table"></table></div>
+  <p class="dim" style="margin-top:12px" id="stats"></p>
+</main>
+<script>
+const STAGES = [['IF', 'fetch'], ['ID', 'decode'], ['EX', 'execute'], ['MEM', 'memory'], ['WB', 'write back']]
+const $ = (id) => document.getElementById(id)
+let programs = []
+let prog = null
+let c = 0
+let timer = null
+
+// follows each fetched instruction through the pipeline, so the same line of code
+// gets its own row every time a loop runs it
+function buildRows(p) {
+  const rows = []
+  let inside = [null, null, null, null, null]
+  p.cycles.forEach((cy, t) => {
+    const prev = p.cycles[t - 1]
+    const last = inside
+    const fresh = () => {
+      if (cy.stages[0] === null) return null
+      const row = { line: cy.stages[0], cells: {} }
+      rows.push(row)
+      return row
+    }
+    if (prev && prev.stall) inside = [last[0], last[1], null, last[2], last[3]]
+    else if (prev && prev.flush) {
+      for (const row of [last[0], last[1]]) if (row) row.cells[t] = 'x'
+      inside = [fresh(), null, null, last[2], last[3]]
+    } else inside = [fresh(), last[0], last[1], last[2], last[3]]
+    inside.forEach((row, s) => { if (row) row.cells[t] = s })
+  })
+  return rows
+}
+
+// only mention forwarding for operands the instruction really reads
+function sources(code) {
+  const [op, ...args] = code.replace(/[(),]/g, ' ').split(/\s+/).filter(Boolean)
+  if (op === 'add' || op === 'sub') return [args[1], args[2]]
+  if (op === 'addi') return [args[1], null]
+  if (op === 'lw') return [args[2], null]
+  if (op === 'sw') return [args[2], args[0]]
+  return [args[0], args[1]]
+}
+
+function notes(cy) {
+  const out = []
+  const ex = cy.stages[2] === null ? null : prog.code[cy.stages[2]]
+  if (ex) {
+    const from = { '10': 'MEM', '01': 'WB' }
+    sources(ex).forEach((r, i) => {
+      if (r && r !== 'x0' && from[cy.fwd[i]]) out.push(['f', `Forwarding: ${r} comes straight from the ${from[cy.fwd[i]]} stage, since it isn't in the register file yet.`])
+    })
+  }
+  if (cy.stall) out.push(['s', 'Stall: the instruction in ID needs a value that is still being loaded, so IF and ID wait one cycle.'])
+  if (cy.flush) out.push(['x', 'Branch taken: the two instructions behind it are wrong, so they get flushed.'])
+  return out
+}
+
+function draw() {
+  const cy = prog.cycles[c]
+  $('stages').innerHTML = ''
+  STAGES.forEach(([name, what], i) => {
+    const el = document.createElement('div')
+    const line = cy.stages[i]
+    el.className = 'stage' + (line === null ? ' empty' : '')
+    el.innerHTML = `<b>${name} (${what})</b><code></code>`
+    el.querySelector('code').textContent = line === null ? 'empty' : prog.code[line]
+    $('stages').append(el)
+  })
+  $('now').innerHTML = ''
+  for (const [cls, text] of notes(cy)) {
+    const s = document.createElement('span')
+    s.className = cls
+    s.textContent = text
+    $('now').append(s)
+  }
+  $('slider').value = c
+  $('count').textContent = `cycle ${c + 1} of ${prog.cycles.length}`
+  $('back').disabled = c === 0
+  $('next').disabled = c === prog.cycles.length - 1
+
+  // a write lands at the end of its WB cycle, so show everything up to and including this one
+  const regs = {}
+  prog.cycles.slice(0, c + 1).forEach((x) => { if (x.write) regs[x.write[0]] = x.write[1] | 0 })
+  const names = Object.keys(regs)
+  $('regs').innerHTML = names.length
+    ? names.map((r) => `<span class="${cy.write && cy.write[0] == r ? 'new' : ''}">x${r} = ${regs[r]}</span>`).join('')
+    : '<span class="dim">nothing written yet</span>'
+
+  document.querySelectorAll('.cur').forEach((x) => x.classList.remove('cur'))
+  const col = document.querySelectorAll(`[data-t="${c}"]`)
+  col.forEach((x) => x.classList.add('cur'))
+  if (col[0]) {
+    const w = $('wrap')
+    const first = w.querySelector('th').offsetWidth
+    const x = col[0].offsetLeft
+    if (x - first < w.scrollLeft || x + 60 > w.scrollLeft + w.clientWidth) w.scrollLeft = x - first - 60
+  }
+}
+
+function load(i) {
+  stop()
+  prog = programs[i]
+  c = 0
+  ;[...$('programs').children].forEach((b, j) => b.setAttribute('aria-pressed', i === j))
+  $('about').textContent = prog.about[0].toUpperCase() + prog.about.slice(1) + '.'
+  $('slider').max = prog.cycles.length - 1
+
+  const cols = prog.cycles.map((_, t) => t)
+  let html = '<tr><th>instruction</th>' + cols.map((t) => `<th data-t="${t}">${t + 1}</th>`).join('') + '</tr>'
+  for (const row of buildRows(prog)) {
+    html += `<tr><td>${prog.code[row.line]}</td>` + cols.map((t) => {
+      const s = row.cells[t]
+      if (s === undefined) return `<td data-t="${t}"></td>`
+      if (s === 'x') return `<td data-t="${t}" class="gone" title="flushed">✕</td>`
+      const held = s === row.cells[t - 1]
+      return `<td data-t="${t}" class="in${held ? ' hold' : ''}"${held ? ' title="stalled"' : ''}>${STAGES[s][0]}</td>`
+    }).join('') + '</tr>'
+  }
+  $('table').innerHTML = html
+  const s = prog.stats
+  $('stats').textContent = `${s.instructions} instructions in ${s.cycles} cycles, with ${s.stalls} stall ${s.stalls === 1 ? 'cycle' : 'cycles'} and ${s.flushed} flushed. Orange means it had to wait, ✕ means it got flushed.`
+  draw()
+}
+
+function go(to) { c = Math.max(0, Math.min(prog.cycles.length - 1, to)); draw() }
+function stop() { clearInterval(timer); timer = null; $('play').textContent = 'Play' }
+
+$('next').onclick = () => { stop(); go(c + 1) }
+$('back').onclick = () => { stop(); go(c - 1) }
+$('slider').oninput = (e) => { stop(); go(+e.target.value) }
+$('play').onclick = () => {
+  if (timer) return stop()
+  if (c === prog.cycles.length - 1) go(0)
+  $('play').textContent = 'Pause'
+  timer = setInterval(() => { go(c + 1); if (c === prog.cycles.length - 1) stop() }, 900)
+}
+
+fetch('traces.json').then((r) => r.json()).then((data) => {
+  programs = data
+  data.forEach((p, i) => {
+    const b = document.createElement('button')
+    b.textContent = p.title
+    b.onclick = () => load(i)
+    $('programs').append(b)
+  })
+  load(0)
+}).catch(() => { $('about').textContent = "Couldn't load the traces. Try refreshing." })
+</script>
+</body>
+</html>
