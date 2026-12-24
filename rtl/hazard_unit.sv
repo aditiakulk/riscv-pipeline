@@ -26,6 +26,7 @@ module hazard_unit (
     // (the one that might need the LW result)
     input  logic [4:0] id_rs1_addr,
     input  logic [4:0] id_rs2_addr,
+    input  logic       id_uses_rs2,    // 0 = those bits are part of an immediate (ADDI, LW)
 
     output logic       stall,          // 1 = freeze PC and IF/ID register
     output logic       id_ex_flush     // 1 = insert bubble into ID/EX register
@@ -34,9 +35,14 @@ module hazard_unit (
     always_comb begin
         // A load-use hazard exists when:
         // - The instruction in EX is a load (mem_read=1)
-        // - Its destination register matches either source of the ID instruction
-        if (ex_mem_read &&
-            (ex_rd_addr == id_rs1_addr || ex_rd_addr == id_rs2_addr)) begin
+        // - Its destination register matches a source the ID instruction really reads
+        //
+        // The decoder always outputs instr[24:20] as rs2, but for ADDI and LW those
+        // bits are the immediate. Without id_uses_rs2, "ADDI x3, x4, 1" after a load
+        // into x1 would stall for no reason. Loads into x0 never matter either.
+        if (ex_mem_read && ex_rd_addr != 5'b0 &&
+            (ex_rd_addr == id_rs1_addr ||
+             (id_uses_rs2 && ex_rd_addr == id_rs2_addr))) begin
             stall      = 1'b1;
             id_ex_flush = 1'b1;
         end else begin

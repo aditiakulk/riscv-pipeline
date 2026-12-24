@@ -21,47 +21,47 @@ module tb_imem;
         $dumpfile("imem.vcd");
         $dumpvars(0, tb_imem);
 
-        // PC=0: should be ADDI x1, x0, 5  (0x00500093)
+        // PC=0: should be ADDI x1, x0, 0  (0x00000093)
         pc = 32'd0; #1;
-        if (instr == 32'h00500093)
+        if (instr == 32'h00000093)
             $display("PASS: PC=0 returns correct instruction 0x%08h", instr);
         else
-            $display("FAIL: PC=0 expected 0x00500093, got 0x%08h", instr);
+            $display("FAIL: PC=0 expected 0x00000093, got 0x%08h", instr);
 
-        // PC=4: should be ADDI x2, x0, 3  (0x00300113)
+        // PC=4: should be ADDI x2, x0, 1  (0x00100113)
         pc = 32'd4; #1;
-        if (instr == 32'h00300113)
+        if (instr == 32'h00100113)
             $display("PASS: PC=4 returns correct instruction 0x%08h", instr);
         else
-            $display("FAIL: PC=4 expected 0x00300113, got 0x%08h", instr);
+            $display("FAIL: PC=4 expected 0x00100113, got 0x%08h", instr);
 
-        // PC=8: should be ADD x3, x1, x2  (0x002081B3)
+        // PC=8: should be ADDI x3, x0, 8  (0x00800193)
         pc = 32'd8; #1;
-        if (instr == 32'h002081B3)
+        if (instr == 32'h00800193)
             $display("PASS: PC=8 returns correct instruction 0x%08h", instr);
         else
-            $display("FAIL: PC=8 expected 0x002081B3, got 0x%08h", instr);
+            $display("FAIL: PC=8 expected 0x00800193, got 0x%08h", instr);
 
-        // PC=12: should be ADDI x4, x3, 10  (0x00A18213)
+        // PC=12: should be ADD x4, x1, x2  (0x00208233)
         pc = 32'd12; #1;
-        if (instr == 32'h00A18213)
+        if (instr == 32'h00208233)
             $display("PASS: PC=12 returns correct instruction 0x%08h", instr);
         else
-            $display("FAIL: PC=12 expected 0x00A18213, got 0x%08h", instr);
+            $display("FAIL: PC=12 expected 0x00208233, got 0x%08h", instr);
 
-        // PC=16: should be SUB x5, x4, x1  (0x401202B3)
+        // PC=16: should be ADD x1, x2, x0  (0x000100B3)
         pc = 32'd16; #1;
-        if (instr == 32'h401202B3)
+        if (instr == 32'h000100B3)
             $display("PASS: PC=16 returns correct instruction 0x%08h", instr);
         else
-            $display("FAIL: PC=16 expected 0x401202B3, got 0x%08h", instr);
+            $display("FAIL: PC=16 expected 0x000100B3, got 0x%08h", instr);
 
-        // PC=20: should be NOP (uninitialized slot -- 0x00000013)
-        pc = 32'd20; #1;
+        // PC=40: should be NOP (uninitialized slot -- 0x00000013)
+        pc = 32'd40; #1;
         if (instr == 32'h00000013)
-            $display("PASS: PC=20 returns NOP for uninitialized slot");
+            $display("PASS: PC=40 returns NOP for uninitialized slot");
         else
-            $display("FAIL: PC=20 expected NOP 0x00000013, got 0x%08h", instr);
+            $display("FAIL: PC=40 expected NOP 0x00000013, got 0x%08h", instr);
 
         $finish;
     end

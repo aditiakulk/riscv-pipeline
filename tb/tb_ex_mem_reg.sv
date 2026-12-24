@@ -12,6 +12,7 @@ module tb_ex_mem_reg;
     logic [4:0]  rd_addr_out;
     logic        zero_flag_out, reg_write_out, mem_read_out, mem_write_out, branch_out;
 
+    logic flush = 0;
     ex_mem_reg dut (.*);
 
     always begin clk = 0; #5; clk = 1; #5; end
